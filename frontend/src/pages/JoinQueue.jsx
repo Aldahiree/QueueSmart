@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { describeEstimate, formatWait, getWaitEstimates } from '../api/waitTimes'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
 
@@ -14,6 +15,7 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
   const [joinedQueue, setJoinedQueue] = useState(null)
   const [queueInfo, setQueueInfo] = useState(null)
   const [refresh, setRefresh] = useState(0)
+  const [estimates, setEstimates] = useState({ list: [], shortestId: null })
 
   const joinedId = activeQueue?.serviceId ?? joinedQueue
 
@@ -31,9 +33,55 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
 
   const position = activeQueue?.position ?? queueInfo?.position
 
-  const waitTime = selected && position > 0
-    ? Math.max(0, position - 1) * selected.duration
+  //Person 2  smart estimate from historical queue data
+  const estimateFor = (id) => estimates.list.find(
+    (estimate) => String(estimate.serviceId) === String(id)
+  )
+
+  const selectedEstimate = selected ? estimateFor(selected.id) : null
+
+  //fall back to the A3 formula if the estimate has not loaded
+  const waitTime = selectedEstimate
+    ? selectedEstimate.estimatedWaitMinutes
+    : selected && position > 0
+      ? Math.max(0, position - 1) * selected.duration
+      : null
+
+  //suggest the open service with the shortest predicted wait
+  const shortest = estimateFor(estimates.shortestId)
+  const suggestion = joinedId == null &&
+    selectedEstimate &&
+    shortest &&
+    String(shortest.serviceId) !== String(selectedEstimate.serviceId) &&
+    shortest.estimatedWaitMinutes < selectedEstimate.estimatedWaitMinutes
+    ? shortest
     : null
+
+
+  //load smart wait estimates for every open service
+  useEffect(() => {
+    if (!token) return
+
+    let cancelled = false
+
+    getWaitEstimates(token)
+      .then((data) => {
+        if (!cancelled) {
+          setEstimates({
+            list: Array.isArray(data.estimates) ? data.estimates : [],
+            shortestId: data.shortestWaitServiceId ?? null
+          })
+        }
+      })
+      .catch(() => {
+        //keep the A3 fallback if the estimate cannot load
+        if (!cancelled) setEstimates({ list: [], shortestId: null })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [token, refresh, joinedId])
 
 
   //load the actual services from the backend
@@ -232,11 +280,18 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
         >
           <option value="">Choose a service</option>
 
-          {openServices.map((service) => (
-            <option key={service.id} value={service.id}>
-              {service.name}
-            </option>
-          ))}
+          {openServices.map((service) => {
+            const estimate = estimateFor(service.id)
+            return (
+              <option key={service.id} value={service.id}>
+                {service.name}
+                {estimate ? ` (${formatWait(estimate.estimatedWaitMinutes)})` : ''}
+                {String(service.id) === String(estimates.shortestId) && openServices.length > 1
+                  ? ' - shortest wait'
+                  : ''}
+              </option>
+            )
+          })}
         </select>
 
         {loadingServices && (
@@ -274,13 +329,39 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
 
             <p>
               <strong>People in line:</strong>{' '}
-              {queueInfo ? queueInfo.queueLength : 'Available after joining'}
+              {selectedEstimate
+                ? selectedEstimate.queueLength
+                : queueInfo ? queueInfo.queueLength : 'Available after joining'}
             </p>
 
             <p>
-              <strong>Estimated wait:</strong>{' '}
-              {waitTime !== null ? `${waitTime} minutes` : 'Available after joining'}
+              <strong>
+                {joinedId != null ? 'Estimated wait:' : 'Estimated wait if you join now:'}
+              </strong>{' '}
+              {waitTime !== null ? formatWait(waitTime) : 'Available after joining'}
             </p>
+
+            {selectedEstimate && (
+              <p className="wait-estimate-note">
+                {describeEstimate(selectedEstimate)}
+              </p>
+            )}
+
+            {suggestion && (
+              <div className="wait-suggestion" role="status">
+                <p>
+                  <strong>Tip:</strong> If {suggestion.serviceName} also works for
+                  you, its predicted wait is shorter
+                  ({formatWait(suggestion.estimatedWaitMinutes)}).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(String(suggestion.serviceId))}
+                >
+                  Switch to {suggestion.serviceName}
+                </button>
+              </div>
+            )}
           </div>
         )}
 

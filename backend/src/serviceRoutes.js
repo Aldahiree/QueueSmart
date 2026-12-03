@@ -3,7 +3,7 @@ import { Router } from 'express'
 import { estimateWaitTime } from './serviceService.js'
 
 
-export function createServiceRoutes({ serviceService, queueService }) {
+export function createServiceRoutes({ serviceService, queueService, waitTimeService }) {
 
     const router = Router()
 
@@ -36,6 +36,14 @@ export function createServiceRoutes({ serviceService, queueService }) {
     //anyone logged in can see the list of services
     router.get('/', async (request, response) => {
         return response.json({ services: await serviceService.listServices() })
+    })
+
+
+    //Person 2 (Final): smart wait estimates for every open service,
+    //shown before a user joins so they can pick the shortest line
+    router.get('/wait-estimates', async (request, response) => {
+        const result = await waitTimeService.estimateOpenServices(request.user.id)
+        return response.json(result)
     })
 
 
@@ -110,6 +118,13 @@ export function createServiceRoutes({ serviceService, queueService }) {
             position: status.position,
             waitMinutes: result.waitMinutes
         })
+    })
+
+
+    //Person 2 (Final): smart wait estimate for one service, before or after joining
+    router.get('/:id/wait-estimate', async (request, response) => {
+        const result = await waitTimeService.estimateService(request.params.id, request.user.id)
+        return sendResult(response, result)
     })
 
 

@@ -12,6 +12,11 @@ import { withQueueActivity } from './queueActivity.js'
 import { createNotificationRoutes } from './notificationRoutes.js'
 import { createHistoryRoutes } from './historyRoutes.js'
 import { createDashboardRoutes } from './dashboardRoutes.js'
+import {
+  createInMemoryWaitHistoryRepository,
+  createWaitTimeService,
+  withWaitHistory
+} from './waitTimePredictor.js'
 
 function authenticationRequired(authService) {
   return async (request, response, next) => {
@@ -38,6 +43,7 @@ export function createApp({
     serviceRepository,
     queueEntryRepository,
     notificationRepository,
+    waitHistoryRepository,
     frontendOrigin
 } = {}) {
   if (!authService) {
@@ -112,16 +118,30 @@ const baseQueueService = queueEntryRepository
   ? createDatabaseQueueService(queueEntryRepository)
   : createQueueService()
 
-const queueService = withQueueActivity(baseQueueService, {
+// Person 2 (Final): with MySQL, served QueueEntry rows are the history.
+// Without it, record each serve in memory so the smart estimate still learns.
+const waitHistory = waitHistoryRepository ?? createInMemoryWaitHistoryRepository()
+const trackedQueueService = waitHistoryRepository
+  ? baseQueueService
+  : withWaitHistory(baseQueueService, waitHistory)
+
+const queueService = withQueueActivity(trackedQueueService, {
   notificationService,
   historyService,
   getService: (id) => serviceService.getService(id)
 })
 
+  const waitTimeService = createWaitTimeService({
+    serviceService,
+    queueService,
+    historyRepository: waitHistory
+  })
+
   //connect the service routes with the existing login system
   app.use('/api/services', requireAuthentication, createServiceRoutes({
     serviceService,
-    queueService
+    queueService,
+    waitTimeService
   }))
 
   //connect the queue routes and use the real services
@@ -168,4 +188,4 @@ const queueService = withQueueActivity(baseQueueService, {
   })
 
   return app
-}
+}
