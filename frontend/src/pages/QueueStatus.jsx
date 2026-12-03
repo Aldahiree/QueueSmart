@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { services } from '../data/mockData';
 import { STATUS_STEPS, getStatus } from '../utils/queueStatus';
+import { describeEstimate, getWaitEstimate } from '../api/waitTimes';
 import './QueueTracking.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
@@ -11,6 +12,7 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [estimate, setEstimate] = useState(null);
 
   const serviceId = activeQueue?.serviceId;
 
@@ -70,6 +72,32 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   }, [serviceId, token, refresh, onStatusChange]);
 
 
+  //Person 2 smart wait estimate that learns from past serves
+  const knownPosition = queueInfo?.position;
+
+  useEffect(() => {
+    if (serviceId == null || !token) {
+      return;
+    }
+
+    let cancelled = false;
+
+    getWaitEstimate(token, serviceId)
+      .then((data) => {
+        if (!cancelled) setEstimate(data.estimate);
+      })
+      .catch(() => {
+        //keep the simple estimate if this fails
+        if (!cancelled) setEstimate(null);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+
+  }, [serviceId, token, refresh, knownPosition]);
+
+
   if (!activeQueue) {
     return (
       <div className="page-container">
@@ -85,7 +113,16 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   }
 
 
-  const service = services.find((s) => s.id === activeQueue.serviceId);
+  const mockService = services.find((s) => s.id === activeQueue.serviceId);
+
+  const currentEstimate = estimate && String(estimate.serviceId) === String(serviceId)
+    ? estimate
+    : null;
+
+  const service = {
+    name: currentEstimate?.serviceName ?? mockService?.name,
+    duration: currentEstimate?.minutesPerPerson ?? mockService?.duration
+  };
 
   const currentInfo = queueInfo?.serviceId === String(serviceId)
     ? queueInfo
@@ -98,7 +135,9 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
 
   const currentStep = STATUS_STEPS.findIndex((step) => step.key === status);
   const peopleAhead = Math.max(position - 1, 0);
-  const waitTime = peopleAhead * (service?.duration ?? 0);
+  const waitTime = currentEstimate && currentEstimate.peopleAhead === peopleAhead
+    ? currentEstimate.estimatedWaitMinutes
+    : Math.round(peopleAhead * (service.duration ?? 0));
 
 
   return (
@@ -161,6 +200,12 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
                 </span>
               </div>
             </div>
+
+            {currentEstimate && peopleAhead > 0 && (
+              <p className="wait-estimate-note">
+                {describeEstimate(currentEstimate)}
+              </p>
+            )}
 
             <p className="status-message" role="status">
               {status === 'almost ready'

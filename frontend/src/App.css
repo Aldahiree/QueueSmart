@@ -175,3 +175,16 @@
   }
 }
 
+
+/* Person 2 (Final): smart wait-time estimate */
+.wait-estimate-note {
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+
+.wait-suggestion {
+  border-left: 4px solid #2e86de;
+  padding: 0.5rem 0.75rem;
+  margin: 0.75rem 0;
+  background: rgba(46, 134, 222, 0.08);
+}

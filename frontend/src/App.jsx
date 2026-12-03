@@ -579,6 +579,7 @@ function App() {
                     <UserDashboard
                       activeQueue={activeQueue}
                       notifications={notifications}
+                      token={session?.token}
                     />
                   </UserOnly>
                 }

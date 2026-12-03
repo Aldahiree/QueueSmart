@@ -10,6 +10,9 @@ import { createMySqlQueueEntryRepository } from './mysqlQueueEntryRepository.js'
 // Person 4: Notification/History database repository
 import { createMySqlNotificationRepository } from './mysqlNotificationRepository.js'
 
+// Person 2: past served QueueEntry rows for smart wait-time prediction
+import { createMySqlWaitHistoryRepository } from './mysqlWaitHistoryRepository.js'
+
 const port = Number(process.env.PORT ?? 3001)
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -49,6 +52,9 @@ const app = createApp({
   // Person 4: Connect notifications and history to MySQL
   notificationRepository: createMySqlNotificationRepository(database),
 
+  // Person 2: smart wait-time estimates read served entries from MySQL
+  waitHistoryRepository: createMySqlWaitHistoryRepository(database),
+
   frontendOrigin: process.env.FRONTEND_ORIGIN,
 })
 
@@ -68,4 +74,4 @@ function closeServer() {
 }
 
 process.once('SIGINT', closeServer)
-process.once('SIGTERM', closeServer)
+process.once('SIGTERM', closeServer)
