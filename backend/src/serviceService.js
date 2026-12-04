@@ -1,5 +1,21 @@
 const PRIORITIES = ['Low', 'Medium', 'High']
 
+
+//read a duration as whole minutes, or return null if it is not a number.
+//only real numbers and strings of digits count, so true, false, null and
+//lists are rejected instead of being converted (Number(true) is 1)
+export function parseDuration(value) {
+    if (typeof value === 'number') {
+        return Number.isInteger(value) ? value : null
+    }
+
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
+        return Number(value.trim())
+    }
+
+    return null
+}
+
 //check the service fields and return any errors
 export function validateService(input, { partial = false } = {}) {
     const errors = {}
@@ -23,8 +39,8 @@ export function validateService(input, { partial = false } = {}) {
     }
 
     if (!partial || input.duration !== undefined) {
-        const duration = Number(input.duration)
-        if (!Number.isInteger(duration) || duration < 1 || duration > 480) {
+        const duration = parseDuration(input.duration)
+        if (duration === null || duration < 1 || duration > 480) {
             errors.duration = 'Expected duration must be a whole number of minutes from 1 to 480.'
         }
     }
@@ -189,7 +205,7 @@ export function createServiceService({ serviceRepository = seededInMemoryReposit
             const service = await repository.insertService({
                 name: input.name.trim(),
                 description: input.description.trim(),
-                duration: Number(input.duration),
+                duration: parseDuration(input.duration),
                 priority: input.priority
             }, { open: input.isOpen ?? true })
             return { service }
@@ -214,7 +230,7 @@ export function createServiceService({ serviceRepository = seededInMemoryReposit
         const fields = {}
         if (input.name !== undefined) fields.name = input.name.trim()
         if (input.description !== undefined) fields.description = input.description.trim()
-        if (input.duration !== undefined) fields.duration = Number(input.duration)
+        if (input.duration !== undefined) fields.duration = parseDuration(input.duration)
         if (input.priority !== undefined) fields.priority = input.priority
 
         try {

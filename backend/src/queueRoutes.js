@@ -1,10 +1,22 @@
 import { Router } from 'express'
 
+import { DEFAULT_PRIORITY, toPriorityValue } from './priority.js'
+
+
+// Person 3 (Final): work out the priority for a new queue entry.
+// Users can say how urgent their visit is when they join. If they do not,
+// the entry takes the priority level the admin gave the service.
+function defaultPriority(user, service, requested) {
+    return toPriorityValue(requested)
+        ?? toPriorityValue(service?.priority)
+        ?? DEFAULT_PRIORITY
+}
+
 
 export function createQueueRoutes({
     queueService,
     getService,
-    getPriority = () => 0
+    getPriority = defaultPriority
 }) {
 
     const router = Router()
@@ -47,7 +59,19 @@ export function createQueueRoutes({
             request.user.id
         )
 
-        return response.json(result)
+        if (!result.activeQueue) {
+            return response.json(result)
+        }
+
+        // Include the service name so the frontend can show it right away
+        const service = await getService(result.activeQueue.serviceId)
+
+        return response.json({
+            activeQueue: {
+                ...result.activeQueue,
+                serviceName: service?.name ?? null
+            }
+        })
     })
 
 
@@ -72,7 +96,16 @@ export function createQueueRoutes({
         const isOpen = service.isOpen === true ||
             String(service.status).toLowerCase() === 'open'
 
-        const priority = getPriority(request.user, service)
+        // Person 3 (Final): the user may send Low, Medium, or High
+        const requested = request.body?.priority
+
+        if (requested !== undefined && toPriorityValue(requested) === null) {
+            return response.status(400).json({
+                message: 'Priority must be Low, Medium, or High.'
+            })
+        }
+
+        const priority = getPriority(request.user, service, requested)
 
         const result = await queueService.joinQueue(
             request.params.serviceId,
@@ -166,6 +199,56 @@ export function createQueueRoutes({
 
         const result = await queueService.serveNext(
             request.params.serviceId
+        )
+
+        return sendResult(response, result)
+    })
+
+
+    // Person 3 (Final): Admin changes a waiting user's priority,
+    // which moves them up or down the line
+    router.patch('/:serviceId/entries/:userId/priority', adminOnly, async (request, response) => {
+
+        const service = await getService(request.params.serviceId)
+
+        if (!service) {
+            return response.status(404).json({
+                message: 'Service not found.'
+            })
+        }
+
+        const priority = toPriorityValue(request.body?.priority)
+
+        if (priority === null) {
+            return response.status(400).json({
+                message: 'Priority must be Low, Medium, or High.'
+            })
+        }
+
+        const result = await queueService.setPriority(
+            request.params.serviceId,
+            request.params.userId,
+            priority
+        )
+
+        return sendResult(response, result)
+    })
+
+
+    // Person 3 (Final): Admin removes a waiting user from the queue
+    router.delete('/:serviceId/entries/:userId', adminOnly, async (request, response) => {
+
+        const service = await getService(request.params.serviceId)
+
+        if (!service) {
+            return response.status(404).json({
+                message: 'Service not found.'
+            })
+        }
+
+        const result = await queueService.removeUser(
+            request.params.serviceId,
+            request.params.userId
         )
 
         return sendResult(response, result)

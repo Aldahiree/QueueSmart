@@ -163,6 +163,56 @@ Get-Content backend\sql\schema.sql | docker compose --env-file backend\.env exec
 | `GET` | `/api/services/:id/wait-time` | User checks estimated wait |
 
 
+## Queue entries, priority, and system integration (Person 3)
+
+People waiting in a queue are stored in the `QueueEntry` table defined in
+[`sql/schema.sql`](./sql/schema.sql). Each row links a `Queue` and a user and
+has a `status` (`waiting`, `served`, `left`) and a `priority`.
+
+**Priority.** `QueueEntry.priority` is `1` (Low), `2` (Medium), or `3` (High).
+The waiting list is always ordered by priority, highest first, and then by who
+joined earliest, so "Serve Next User" takes the highest priority person who has
+waited longest.
+
+- When a user joins they can send `{ "priority": "Low" | "Medium" | "High" }`.
+  If they send nothing, the entry takes the priority level of the service.
+  Any other value is rejected with `400`.
+- An administrator can change the priority of someone who is waiting, or remove
+  them from the queue. Both actions save a notification for that user, and a
+  removal also saves a "Left queue" history row.
+- Closing a service (from the Admin Dashboard or by editing the service) removes
+  everyone who was waiting, and each of them gets a history row and a
+  notification saying the queue was closed.
+
+**Service duration.** The expected duration must be a whole number from 1 to
+480, sent as a number or a string of digits. Values such as `true`, `"abc"`,
+`12.5`, or an empty value are rejected with `400`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/queues/me/active` | The signed-in user's current queue, with `serviceName` and position |
+| `POST` | `/api/queues/:serviceId/join` | Join a queue (optional `priority` in the body) |
+| `POST` | `/api/queues/:serviceId/leave` | Leave a queue |
+| `GET` | `/api/queues/:serviceId/status` | The signed-in user's position and status |
+| `GET` | `/api/queues/:serviceId` | Admin: the waiting list in serving order |
+| `POST` | `/api/queues/:serviceId/next` | Admin: serve the next user |
+| `PATCH` | `/api/queues/:serviceId/entries/:userId/priority` | Admin: set a waiting user's priority (`{ "priority": "High" }`) |
+| `DELETE` | `/api/queues/:serviceId/entries/:userId` | Admin: remove a waiting user |
+
+The frontend has no mock data: the User Dashboard, Join Queue, Queue Status,
+History, Notifications, and the admin pages all read from these endpoints and
+refresh every few seconds, so a service created by an administrator shows up for
+users without a restart.
+
+If your MySQL volume was created before the Final Project changes, no new tables
+or columns are needed. People who were already waiting have the old priority
+value `0`; set them to Medium once so they sort with new entries:
+
+```powershell
+"UPDATE QueueEntry SET priority = 2 WHERE priority = 0 AND status = 'waiting';" | docker compose --env-file backend\.env exec -T mysql sh -c 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+```
+
+
 ## Notifications and history (Person 4)
 
 Notifications and queue participation history are stored in MySQL in the

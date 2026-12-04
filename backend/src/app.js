@@ -9,6 +9,7 @@ import { createNotificationService } from './notificationService.js'
 import { createHistoryService } from './historyService.js'
 import { createInMemoryNotificationRepository } from './notificationRepository.js'
 import { withQueueActivity } from './queueActivity.js'
+import { withQueueClosing } from './queueClosing.js'
 import { createNotificationRoutes } from './notificationRoutes.js'
 import { createHistoryRoutes } from './historyRoutes.js'
 import { createDashboardRoutes } from './dashboardRoutes.js'
@@ -137,9 +138,12 @@ const queueService = withQueueActivity(trackedQueueService, {
     historyRepository: waitHistory
   })
 
+  //Person 3 (Final): closing a service tells the people who were waiting
+  const managedServiceService = withQueueClosing(serviceService, queueService)
+
   //connect the service routes with the existing login system
   app.use('/api/services', requireAuthentication, createServiceRoutes({
-    serviceService,
+    serviceService: managedServiceService,
     queueService,
     waitTimeService
   }))
