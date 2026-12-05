@@ -69,7 +69,13 @@ export function withQueueActivity(queueService, { notificationService, historySe
 
       if (!result.error) {
         const service = await serviceName(serviceId)
-        await historyService.record({ userId, serviceId, serviceName: service, outcome: 'Joined' })
+        await historyService.record({
+          userId,
+          serviceId,
+          serviceName: service,
+          customerName: name,
+          outcome: 'Joined',
+        })
         await notificationService.add(userId, `You joined the ${service} queue.`)
         await notifyNearFront(serviceId)
       }
@@ -77,12 +83,20 @@ export function withQueueActivity(queueService, { notificationService, historySe
       return result
     },
 
-    async leaveQueue(serviceId, userId) {
+    async leaveQueue(serviceId, userId, customerName) {
       const service = await serviceName(serviceId) // capture before the entry is gone
+      const queue = await queueService.getQueue(serviceId)
+      const entry = queue.find((item) => String(item.userId) === String(userId))
       const result = await queueService.leaveQueue(serviceId, userId)
 
       if (!result.error) {
-        await historyService.record({ userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        await historyService.record({
+          userId,
+          serviceId,
+          serviceName: service,
+          customerName: customerName || entry?.name,
+          outcome: 'Left queue',
+        })
         await notificationService.add(userId, `You left the ${service} queue.`)
         await notifyNearFront(serviceId) // people behind them may now be close
       }
@@ -96,7 +110,18 @@ export function withQueueActivity(queueService, { notificationService, historySe
 
       if (!result.error && result.user) {
         const servedUserId = result.user.userId
-        await historyService.record({ userId: servedUserId, serviceId, serviceName: service, outcome: 'Served' })
+        const joinedAt = Date.parse(result.user.joinedAt)
+        const waitMinutes = Number.isFinite(joinedAt)
+          ? Math.max(0, (Date.now() - joinedAt) / 60000)
+          : null
+        await historyService.record({
+          userId: servedUserId,
+          serviceId,
+          serviceName: service,
+          customerName: result.user.name,
+          outcome: 'Served',
+          waitMinutes,
+        })
         await notificationService.add(servedUserId, `It's your turn at ${service} - you're being served now.`)
         await notifyNearFront(serviceId) // the next person is now at the front
       }
@@ -127,7 +152,13 @@ export function withQueueActivity(queueService, { notificationService, historySe
       const result = await queueService.removeUser(serviceId, userId)
 
       if (!result.error) {
-        await historyService.record({ userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        await historyService.record({
+          userId,
+          serviceId,
+          serviceName: service,
+          customerName: result.user?.name,
+          outcome: 'Left queue',
+        })
         await notificationService.add(userId, `An administrator removed you from the ${service} queue.`)
         await notifyNearFront(serviceId) // people behind them may now be close
       }
@@ -144,7 +175,13 @@ export function withQueueActivity(queueService, { notificationService, historySe
         // MySQL already marked them as left when the queue closed; the
         // in-memory queue still holds them, so take them out here.
         await queueService.removeUser(serviceId, entry.userId)
-        await historyService.record({ userId: entry.userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        await historyService.record({
+          userId: entry.userId,
+          serviceId,
+          serviceName: service,
+          customerName: entry.name,
+          outcome: 'Left queue',
+        })
         await notificationService.add(entry.userId, `The ${service} queue was closed, so you were removed from it.`)
       }
 

@@ -13,6 +13,7 @@ import { withQueueClosing } from './queueClosing.js'
 import { createNotificationRoutes } from './notificationRoutes.js'
 import { createHistoryRoutes } from './historyRoutes.js'
 import { createDashboardRoutes } from './dashboardRoutes.js'
+import { createReportRoutes } from './reportRoutes.js'
 import {
   createInMemoryWaitHistoryRepository,
   createWaitTimeService,
@@ -164,6 +165,11 @@ const queueService = withQueueActivity(trackedQueueService, {
   app.use('/api/dashboard', requireAuthentication, createDashboardRoutes({
     serviceService,
     queueService
+  }))
+  app.use('/api/reports', requireAuthentication, createReportRoutes({
+    historyService,
+    serviceService,
+    queueEntryRepository,
   }))
 
 

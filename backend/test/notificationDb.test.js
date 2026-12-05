@@ -28,6 +28,7 @@ const row = {
   service_id: 1,
   created_at: new Date('2026-11-06T10:00:00.000Z'),
   service_name: 'Advising',
+  customer_name: 'Alex Example',
 }
 
 
@@ -46,6 +47,7 @@ test('mysql repository maps notification rows', async () => {
     status: 'sent',
     serviceId: 1,
     serviceName: 'Advising',
+    customerName: 'Alex Example',
     createdAt: '2026-11-06T10:00:00.000Z',
   })
   assert.equal(rows[1].serviceId, null)

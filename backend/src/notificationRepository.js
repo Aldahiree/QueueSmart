@@ -15,7 +15,16 @@ export function createInMemoryNotificationRepository() {
   }
 
   return {
-    async insert({ userId, kind, message, status, serviceId = null, serviceName = null }) {
+    async insert({
+      userId,
+      kind,
+      message,
+      status,
+      serviceId = null,
+      serviceName = null,
+      customerName = null,
+      waitMinutes = null,
+    }) {
       const service = Number(serviceId)
       const row = {
         id: nextId++,
@@ -25,6 +34,8 @@ export function createInMemoryNotificationRepository() {
         status,
         serviceId: Number.isInteger(service) && service > 0 ? service : null,
         serviceName: serviceName ?? null,
+        customerName,
+        waitMinutes,
         createdAt: new Date().toISOString(),
       }
       rows.push(row)
@@ -35,6 +46,13 @@ export function createInMemoryNotificationRepository() {
     async listByUser(userId, kind) {
       return rows
         .filter((row) => matches(row, userId, kind))
+        .sort((a, b) => b.id - a.id)
+        .map((row) => ({ ...row }))
+    },
+
+    async listAllByKind(kind) {
+      return rows
+        .filter((row) => row.kind === kind)
         .sort((a, b) => b.id - a.id)
         .map((row) => ({ ...row }))
     },

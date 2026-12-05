@@ -1,0 +1,136 @@
+.admin-reports {
+  max-width: 1200px;
+  margin: auto;
+  padding: 30px;
+}
+
+.reports-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.reports-header h1 {
+  margin: 0 0 8px;
+}
+
+.reports-header p {
+  margin-top: 0;
+  color: #555;
+}
+
+.reports-header button,
+.report-filters button {
+  padding: 9px 14px;
+  border: 1px solid #bbb;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.reports-header button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.report-filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 18px;
+  margin-top: 18px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.report-filters label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: bold;
+}
+
+.report-filters input,
+.report-filters select {
+  min-width: 180px;
+  padding: 8px;
+  border: 1px solid #bbb;
+  border-radius: 5px;
+}
+
+.report-statistics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.report-statistics article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.report-statistics span {
+  color: #555;
+}
+
+.report-statistics strong {
+  font-size: 24px;
+}
+
+.reports-table-section {
+  padding: 20px;
+  margin-top: 20px;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.reports-table-section h2 {
+  margin-top: 0;
+}
+
+.reports-table-wrapper {
+  overflow-x: auto;
+}
+
+.reports-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.reports-table th,
+.reports-table td {
+  padding: 11px;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+  vertical-align: top;
+}
+
+.reports-table th {
+  background: #f5f7fa;
+}
+
+.reports-error {
+  color: #b42318;
+}
+
+@media (max-width: 700px) {
+  .admin-reports {
+    padding: 18px;
+  }
+
+  .reports-header {
+    flex-direction: column;
+  }
+
+  .report-statistics {
+    grid-template-columns: 1fr;
+  }
+}

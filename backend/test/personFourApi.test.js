@@ -65,6 +65,7 @@ test('notifications, history and dashboard require authentication', async () => 
   assert.equal((await request('/api/notifications')).status, 401)
   assert.equal((await request('/api/history')).status, 401)
   assert.equal((await request('/api/dashboard')).status, 401)
+  assert.equal((await request('/api/reports')).status, 401)
 })
 
 
@@ -113,6 +114,11 @@ test('regular users cannot see the dashboard', async () => {
   assert.equal(response.status, 403)
 })
 
+test('regular users cannot see administrator reports', async () => {
+  const response = await request('/api/reports', { token: userToken })
+  assert.equal(response.status, 403)
+})
+
 
 // serving the user records a "Served" history entry for them
 test('serving the next user records a served outcome', async () => {
@@ -121,4 +127,49 @@ test('serving the next user records a served outcome', async () => {
 
   const history = await (await request('/api/history', { token: userToken })).json()
   assert.equal(history.history[0].outcome, 'Served')
+  assert.equal(history.history[0].customerName, 'Test User')
+})
+
+test('administrator reports include filtered customer activity and wait statistics', async () => {
+  const today = new Date().toISOString().slice(0, 10)
+  const response = await request(`/api/reports?fromDate=${today}&toDate=${today}&serviceId=1`, {
+    token: adminToken,
+  })
+  const report = await response.json()
+
+  assert.equal(response.status, 200)
+  assert.equal(report.totals.totalUsersServed, 1)
+  assert.equal(report.totals.participationCount, 2)
+  assert.ok(Number.isFinite(report.totals.averageWaitMinutes))
+  assert.ok(report.entries.every((entry) => entry.serviceId === '1'))
+  assert.ok(report.entries.every((entry) => entry.customerName === 'Test User'))
+  assert.ok(report.entries.some((entry) => (
+    entry.serviceName === 'Academic Advising' &&
+    entry.serviceDescription &&
+    entry.serviceDuration === 15 &&
+    entry.outcome === 'Served' &&
+    Number.isFinite(entry.waitMinutes)
+  )))
+
+  const otherService = await request('/api/reports?serviceId=2', { token: adminToken })
+  assert.equal((await otherService.json()).entries.length, 0)
+})
+
+test('leaving a queue preserves the customer name in user history and reports', async () => {
+  await request('/api/queues/1/join', { method: 'POST', token: userToken })
+  const left = await request('/api/queues/1/leave', { method: 'POST', token: userToken })
+  assert.equal(left.status, 200)
+
+  const history = await (await request('/api/history', { token: userToken })).json()
+  assert.equal(history.history[0].outcome, 'Left queue')
+  assert.equal(history.history[0].customerName, 'Test User')
+
+  const report = await (await request('/api/reports', { token: adminToken })).json()
+  const leftEntry = report.entries.find((entry) => entry.outcome === 'Left queue')
+  assert.equal(leftEntry.customerName, 'Test User')
+})
+
+test('report rejects invalid date filters', async () => {
+  const response = await request('/api/reports?fromDate=2026-02-30', { token: adminToken })
+  assert.equal(response.status, 400)
 })

@@ -27,6 +27,7 @@ import NotificationsPage from './pages/NotificationsPage'
 import AdminDashboard from './pages/AdminDashboard'
 import ServiceManagement from './pages/ServiceManagement'
 import QueueManagement from './pages/QueueManagement'
+import AdminReports from './pages/AdminReports'
 import Profile from './pages/Profile'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
@@ -771,6 +772,15 @@ function App() {
                     <QueueManagement
                       token={session?.token}
                     />
+                  </AdminOnly>
+                }
+              />
+
+              <Route
+                path="/admin/reports"
+                element={
+                  <AdminOnly currentUser={currentUser}>
+                    <AdminReports token={session?.token} />
                   </AdminOnly>
                 }
               />

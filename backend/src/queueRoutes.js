@@ -130,7 +130,8 @@ export function createQueueRoutes({
 
         const result = await queueService.leaveQueue(
             request.params.serviceId,
-            request.user.id
+            request.user.id,
+            request.user.name
         )
 
         return sendResult(response, result)

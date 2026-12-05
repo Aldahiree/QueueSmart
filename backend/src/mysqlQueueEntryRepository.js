@@ -149,6 +149,104 @@ export function createMySqlQueueEntryRepository(pool) {
         return result.affectedRows > 0
     }
 
+    // Build a durable activity history from each queue entry's join and finish events.
+    async function listParticipationHistory({ fromDate, toDate, serviceId } = {}) {
+        const conditions = []
+        const values = []
+
+        if (serviceId) {
+            conditions.push('activity.serviceId = ?')
+            values.push(serviceId)
+        }
+        if (fromDate) {
+            conditions.push('activity.createdAt >= ?')
+            values.push(`${fromDate} 00:00:00.000`)
+        }
+        if (toDate) {
+            conditions.push('activity.createdAt < DATE_ADD(?, INTERVAL 1 DAY)')
+            values.push(toDate)
+        }
+
+        const where = conditions.length > 0
+            ? conditions.join(' AND ')
+            : '1 = 1'
+        const [rows] = await pool.execute(
+            `SELECT
+                activity.id,
+                activity.customerName,
+                activity.serviceId,
+                activity.serviceName,
+                activity.serviceDescription,
+                activity.serviceDuration,
+                activity.outcome,
+                activity.createdAt,
+                activity.waitMinutes
+             FROM (
+                SELECT
+                    CONCAT(e.id, '-joined') AS id,
+                    COALESCE(p.name, 'Unknown customer') AS customerName,
+                    q.service_id AS serviceId,
+                    s.name AS serviceName,
+                    s.description AS serviceDescription,
+                    s.duration_minutes AS serviceDuration,
+                    'Joined' AS outcome,
+                    e.joined_at AS createdAt,
+                    NULL AS waitMinutes
+                FROM QueueEntry e
+                JOIN Queue q ON q.id = e.queue_id
+                JOIN Service s ON s.id = q.service_id
+                LEFT JOIN UserProfile p ON p.user_id = e.user_id
+
+                UNION ALL
+
+                SELECT
+                    CONCAT(e.id, '-', e.status) AS id,
+                    COALESCE(p.name, 'Unknown customer') AS customerName,
+                    q.service_id AS serviceId,
+                    s.name AS serviceName,
+                    s.description AS serviceDescription,
+                    s.duration_minutes AS serviceDuration,
+                    CASE e.status
+                        WHEN 'served' THEN 'Served'
+                        ELSE 'Left queue'
+                    END AS outcome,
+                    e.finished_at AS createdAt,
+                    CASE
+                        WHEN e.status = 'served'
+                        THEN TIMESTAMPDIFF(MICROSECOND, e.joined_at, e.finished_at) / 60000000
+                        ELSE NULL
+                    END AS waitMinutes
+                FROM QueueEntry e
+                JOIN Queue q ON q.id = e.queue_id
+                JOIN Service s ON s.id = q.service_id
+                LEFT JOIN UserProfile p ON p.user_id = e.user_id
+                WHERE e.status IN ('served', 'left')
+                  AND e.finished_at IS NOT NULL
+             ) activity
+             WHERE ${where}
+             ORDER BY activity.createdAt DESC, activity.id DESC`,
+            values
+        )
+
+        return rows.map((row) => {
+            const createdAt = row.createdAt instanceof Date
+                ? row.createdAt.toISOString()
+                : new Date(row.createdAt).toISOString()
+            return {
+                id: String(row.id),
+                customerName: row.customerName,
+                date: createdAt.slice(0, 10),
+                createdAt,
+                serviceId: String(row.serviceId),
+                serviceName: row.serviceName,
+                serviceDescription: row.serviceDescription,
+                serviceDuration: Number(row.serviceDuration),
+                outcome: row.outcome,
+                waitMinutes: row.waitMinutes === null ? null : Number(row.waitMinutes),
+            }
+        })
+    }
+
 
     // Run related database operations in one transaction
     async function withTransaction(callback) {
@@ -180,6 +278,7 @@ export function createMySqlQueueEntryRepository(pool) {
         leaveQueue,
         updatePriority,
         markServed,
+        listParticipationHistory,
         withTransaction
     }
 }

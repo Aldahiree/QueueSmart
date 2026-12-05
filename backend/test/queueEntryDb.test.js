@@ -389,6 +389,55 @@ test('mysql queue entries: waiting rows are ordered and labelled', async () => {
     assert.equal(waiting[1].joinedAt, '2026-12-01 14:00:00')
 })
 
+test('mysql queue entries: participation history includes named join and outcome events', async () => {
+    const joinedAt = new Date('2026-12-01T15:00:00.000Z')
+    const servedAt = new Date('2026-12-01T15:04:30.000Z')
+    const pool = fakePool([[
+        {
+            id: '12-served',
+            customerName: 'Ana Example',
+            serviceId: 1,
+            serviceName: 'Advising',
+            serviceDescription: 'Meet with an advisor',
+            serviceDuration: 15,
+            outcome: 'Served',
+            createdAt: servedAt,
+            waitMinutes: '4.5',
+        },
+        {
+            id: '12-joined',
+            customerName: 'Ana Example',
+            serviceId: 1,
+            serviceName: 'Advising',
+            serviceDescription: 'Meet with an advisor',
+            serviceDuration: 15,
+            outcome: 'Joined',
+            createdAt: joinedAt,
+            waitMinutes: null,
+        },
+    ]])
+    const repository = createMySqlQueueEntryRepository(pool)
+
+    const entries = await repository.listParticipationHistory({
+        serviceId: '1',
+        fromDate: '2026-12-01',
+        toDate: '2026-12-01',
+    })
+
+    assert.match(pool.calls[0].sql, /UNION ALL/)
+    assert.match(pool.calls[0].sql, /LEFT JOIN UserProfile/)
+    assert.deepEqual(pool.calls[0].values, [
+        '1',
+        '2026-12-01 00:00:00.000',
+        '2026-12-01',
+    ])
+    assert.equal(entries[0].customerName, 'Ana Example')
+    assert.equal(entries[0].outcome, 'Served')
+    assert.equal(entries[0].waitMinutes, 4.5)
+    assert.equal(entries[1].outcome, 'Joined')
+    assert.equal(entries[1].waitMinutes, null)
+})
+
 
 //check the lookups
 test('mysql queue entries: lookups return the first row or null', async () => {
