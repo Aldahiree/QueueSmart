@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { describeEstimate, formatWait, getWaitEstimates } from '../api/waitTimes'
+import { PRIORITY_LEVELS } from '../api/queues'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
 
@@ -17,6 +18,9 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
   const [refresh, setRefresh] = useState(0)
   const [estimates, setEstimates] = useState({ list: [], shortestId: null })
 
+  //Person 3 (Final): priority the user picked, or '' to use the service's level
+  const [priority, setPriority] = useState('')
+
   const joinedId = activeQueue?.serviceId ?? joinedQueue
 
   const openServices = services.filter(
@@ -32,6 +36,9 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
   )
 
   const position = activeQueue?.position ?? queueInfo?.position
+
+  //each service has a priority level, which is the default for new entries
+  const chosenPriority = priority || selected?.priority || 'Medium'
 
   //Person 2  smart estimate from historical queue data
   const estimateFor = (id) => estimates.list.find(
@@ -180,8 +187,10 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
       const response = await fetch(`${API_URL}/api/queues/${selectedId}/join`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`
-        }
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ priority: chosenPriority })
       })
 
       const data = await response.json()
@@ -197,7 +206,7 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
         queueLength: data.queueLength
       })
 
-      onJoin?.(Number(selectedId), data.position)
+      onJoin?.(Number(selectedId), data.position, selected.name)
 
       setMessage(`You joined the ${selected.name} queue.`)
 
@@ -240,6 +249,7 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
       setJoinedQueue(null)
       setQueueInfo(null)
       setSelectedId('')
+      setPriority('')
 
       onLeave?.()
 
@@ -274,6 +284,7 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
           value={joinedId ?? selectedId}
           onChange={(e) => {
             setSelectedId(e.target.value)
+            setPriority('')
             setError('')
           }}
           disabled={joinedId != null || loading || loadingServices}
@@ -356,11 +367,39 @@ export default function JoinQueue({ activeQueue, onJoin, onLeave, token }) {
                 </p>
                 <button
                   type="button"
-                  onClick={() => setSelectedId(String(suggestion.serviceId))}
+                  onClick={() => {
+                    setSelectedId(String(suggestion.serviceId))
+                    setPriority('')
+                  }}
                 >
                   Switch to {suggestion.serviceName}
                 </button>
               </div>
+            )}
+
+            {joinedId == null && (
+              <>
+                <label htmlFor="priority">Priority</label>
+
+                <select
+                  id="priority"
+                  value={chosenPriority}
+                  onChange={(e) => setPriority(e.target.value)}
+                  disabled={loading}
+                >
+                  {PRIORITY_LEVELS.map((level) => (
+                    <option key={level} value={level}>
+                      {level}
+                      {level === selected.priority ? ' (default for this service)' : ''}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="wait-estimate-note">
+                  Higher priority visits are served first, then earlier
+                  arrivals. Staff can change your priority while you wait.
+                </p>
+              </>
             )}
           </div>
         )}

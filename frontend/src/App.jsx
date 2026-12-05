@@ -12,7 +12,7 @@ import {
 } from './api/notifications'
 
 import { getHistory } from './api/history'
-import { services } from './data/mockData'
+import { getActiveQueue, getQueueStatus } from './api/queues'
 
 import Navbar from './components/Navbar'
 import Toasts from './components/Toasts'
@@ -31,6 +31,9 @@ import Profile from './pages/Profile'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
 const SESSION_TOKEN_KEY = 'queuesmart_session_token'
+
+// Person 3 (Final): how often a signed-in user's queue and notifications refresh
+const POLL_INTERVAL_MS = 5000
 
 
 function AdminOnly({ currentUser, children }) {
@@ -80,8 +83,12 @@ function App() {
 
   const nextId = useRef(1000)
 
-  const activeService = activeQueue &&
-    services.find((service) => service.id === activeQueue.serviceId)
+  // Notification ids already loaded, so only new ones pop up as toasts.
+  // null means nothing has been loaded for this session yet.
+  const seenNotifications = useRef(null)
+
+  // Latest active queue, readable from the background refresh
+  const activeQueueRef = useRef(null)
 
   const inQueue = activeQueue !== null && activeQueue.position > 0
 
@@ -97,15 +104,15 @@ function App() {
 
 
   // Remove a toast message
-  function dismissToast(id) {
+  const dismissToast = useCallback((id) => {
     setToasts((existing) =>
       existing.filter((toast) => toast.id !== id)
     )
-  }
+  }, [])
 
 
   // Display a temporary notification
-  function showToast(message) {
+  const showToast = useCallback((message) => {
     const id = nextId.current++
 
     setToasts((existing) => [
@@ -114,7 +121,20 @@ function App() {
     ])
 
     setTimeout(() => dismissToast(id), 5000)
-  }
+  }, [dismissToast])
+
+
+  // Person 3 (Final): the backend no longer accepts this login
+  // (for example after the server restarts), so return to the login page
+  const expireSession = useCallback(() => {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY)
+
+    setSession(null)
+    setActiveQueue(null)
+    setQueueLoadedForToken(null)
+
+    showToast('Your session expired. Please log in again.')
+  }, [showToast])
 
 
   // Refresh notifications and history
@@ -129,13 +149,34 @@ function App() {
         getHistory(token),
       ])
 
+      // Person 3 (Final): pop up notifications that arrived since the last
+      // check, so every backend notification is shown once as a toast
+      const seen = seenNotifications.current
+
+      if (seen !== null) {
+        const fresh = notificationData.notifications.filter(
+          (notification) => !notification.read && !seen.has(notification.id)
+        )
+
+        // The list is newest first, so show the oldest of the new ones first
+        fresh.reverse().forEach((notification) => showToast(notification.message))
+      }
+
+      seenNotifications.current = new Set(
+        notificationData.notifications.map((notification) => notification.id)
+      )
+
       setNotifications(notificationData.notifications)
       setHistory(historyData.history)
 
     } catch (error) {
-      // Keep existing information if the server is unavailable
+      if (error.status === 401) {
+        expireSession()
+      }
+
+      // Otherwise keep existing information if the server is unavailable
     }
-  }, [])
+  }, [showToast, expireSession])
 
 
   // Person 3: Restore login after refreshing the browser
@@ -277,6 +318,9 @@ function App() {
   // Load notifications and history when the session changes
   useEffect(() => {
 
+    // Notifications that already exist at login should not pop up again
+    seenNotifications.current = null
+
     if (session?.token && session.user?.role === 'User') {
       refreshActivity(session.token)
 
@@ -288,23 +332,16 @@ function App() {
   }, [session, refreshActivity])
 
 
-  // Update the user's queue after joining
-  function handleJoinQueue(serviceId, position) {
-
-    const service = services.find(
-      (service) => service.id === serviceId
-    )
+  // Update the user's queue after joining.
+  // The backend saves a "You joined" notification, which refreshActivity
+  // then shows as a toast, so no separate toast is needed here.
+  function handleJoinQueue(serviceId, position, serviceName) {
 
     setActiveQueue({
       serviceId: serviceId,
-      position: position
+      position: position,
+      serviceName: serviceName ?? null
     })
-
-    showToast(
-      service
-        ? `You joined the ${service.name} queue.`
-        : 'You joined the queue.'
-    )
 
     refreshActivity(session?.token)
   }
@@ -316,12 +353,6 @@ function App() {
     if (!activeQueue) {
       return
     }
-
-    showToast(
-      activeService
-        ? `You left the ${activeService.name} queue.`
-        : 'You left the queue.'
-    )
 
     setActiveQueue(null)
 
@@ -393,6 +424,67 @@ function App() {
     })
 
   }, [])
+
+
+  // Person 3 (Final): check the backend for the user's current place in line.
+  // This picks up changes made by an administrator: being served, removed,
+  // moved by a priority change, or the service being closed.
+  const syncActiveQueue = useCallback(async (token) => {
+    try {
+      const data = await getActiveQueue(token)
+
+      if (data.activeQueue) {
+        setActiveQueue((current) =>
+          current &&
+          String(current.serviceId) === String(data.activeQueue.serviceId) &&
+          current.position === data.activeQueue.position
+            ? current
+            : data.activeQueue
+        )
+
+        return
+      }
+
+      // No longer waiting, so find out whether they were served or removed
+      const previous = activeQueueRef.current
+
+      if (previous && previous.position > 0) {
+        handleQueueStatusChange(
+          await getQueueStatus(token, previous.serviceId)
+        )
+      }
+
+    } catch {
+      // The next check will try again
+    }
+  }, [handleQueueStatusChange])
+
+
+  useEffect(() => {
+    activeQueueRef.current = activeQueue
+  }, [activeQueue])
+
+
+  // Person 3 (Final): while a user is signed in, refresh their queue position,
+  // notifications, and history every few seconds so the pages stay current
+  useEffect(() => {
+
+    const token = session?.token
+
+    if (!token || session.user?.role !== 'User' || restoringQueue) {
+      return
+    }
+
+    const timer = setInterval(() => {
+      refreshActivity(token)
+      syncActiveQueue(token)
+    }, POLL_INTERVAL_MS)
+
+    return () => {
+      clearInterval(timer)
+    }
+
+  }, [session?.token, session?.user?.role, restoringQueue, refreshActivity, syncActiveQueue])
 
 
   // Mark a notification as read

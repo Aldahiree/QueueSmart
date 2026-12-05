@@ -16,7 +16,9 @@ async function request(path, { token, ...options } = {}) {
 
   const result = await response.json()
   if (!response.ok) {
-    throw new Error(result.message || 'The request failed.')
+    const error = new Error(result.message || 'The request failed.')
+    error.status = response.status
+    throw error
   }
   return result
 }

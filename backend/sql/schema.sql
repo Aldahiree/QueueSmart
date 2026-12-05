@@ -71,7 +71,9 @@ CREATE TABLE IF NOT EXISTS QueueEntry (
   queue_id INT UNSIGNED NOT NULL,
   user_id CHAR(32) NOT NULL,
 
-  priority INT NOT NULL DEFAULT 0,
+  -- 1 = Low, 2 = Medium, 3 = High. Higher numbers are served first,
+  -- then earlier arrivals. Admins can change it while the user waits.
+  priority INT NOT NULL DEFAULT 2,
 
   status ENUM('waiting', 'served', 'left')
     NOT NULL DEFAULT 'waiting',

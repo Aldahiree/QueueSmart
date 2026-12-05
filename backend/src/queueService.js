@@ -1,3 +1,6 @@
+import { DEFAULT_PRIORITY, toPriorityLevel } from './priority.js'
+
+
 export function createQueueService() {
 
     const queues = new Map()
@@ -17,6 +20,7 @@ export function createQueueService() {
                 serviceId: entry.serviceId,
                 joinedAt: entry.joinedAt,
                 priority: entry.priority,
+                priorityLevel: toPriorityLevel(entry.priority),
                 position: index + 1
             }))
     }
@@ -87,7 +91,7 @@ export function createQueueService() {
 
 
     //add the user to the queue
-    function joinQueue(serviceId, userId, isOpen, priority = 0, name = '') {
+    function joinQueue(serviceId, userId, isOpen, priority = DEFAULT_PRIORITY, name = '') {
 
         const id = String(serviceId)
         const user = String(userId)
@@ -121,7 +125,7 @@ export function createQueueService() {
             userId: user,
             name: name,
             joinedAt: new Date().toISOString(),
-            priority: Number.isFinite(priority) ? priority : 0,
+            priority: Number.isFinite(priority) ? priority : DEFAULT_PRIORITY,
             order: nextOrder++
         }
 
@@ -200,13 +204,71 @@ export function createQueueService() {
     }
 
 
+    //admin changes the priority of someone who is waiting
+    function setPriority(serviceId, userId, priority) {
+
+        const id = String(serviceId)
+        const user = String(userId)
+        const queue = queues.get(id) || []
+
+        const entry = queue.find(
+            entry => entry.userId === user
+        )
+
+        if (!entry) {
+            return {
+                error: "This user is not waiting in this queue.",
+                status: 404
+            }
+        }
+
+        entry.priority = priority
+
+        const updated = getQueue(id)
+
+        return {
+            message: "The user's priority was updated.",
+            user: updated.find(entry => entry.userId === user),
+            queue: updated
+        }
+    }
+
+
+    //admin removes someone who is waiting
+    function removeUser(serviceId, userId) {
+
+        const id = String(serviceId)
+
+        const removed = getQueue(id).find(
+            entry => entry.userId === String(userId)
+        )
+
+        if (!removed) {
+            return {
+                error: "This user is not waiting in this queue.",
+                status: 404
+            }
+        }
+
+        leaveQueue(id, removed.userId)
+
+        return {
+            message: "The user was removed from the queue.",
+            user: removed,
+            queue: getQueue(id)
+        }
+    }
+
+
     return {
         getQueue,
         getUserStatus,
         getMyActiveQueue,
         joinQueue,
         leaveQueue,
-        serveNext
+        serveNext,
+        setPriority,
+        removeUser
     }
 }
 
@@ -316,7 +378,7 @@ export function createDatabaseQueueService(repository) {
 
 
     // Join a queue
-    async function joinQueue(serviceId, userId, isOpen, priority = 0) {
+    async function joinQueue(serviceId, userId, isOpen, priority = DEFAULT_PRIORITY) {
 
         if (!isOpen) {
             return {
@@ -361,7 +423,7 @@ export function createDatabaseQueueService(repository) {
                     await repository.insertEntry(
                         openQueue.id,
                         userId,
-                        Number.isFinite(priority) ? priority : 0,
+                        Number.isFinite(priority) ? priority : DEFAULT_PRIORITY,
                         connection
                     )
 
@@ -515,12 +577,121 @@ export function createDatabaseQueueService(repository) {
     }
 
 
+    // Find one waiting user in the service's open queue.
+    // The queue is locked first so the list cannot change underneath us.
+    async function findWaitingUser(serviceId, userId, connection) {
+
+        const openQueue = await lockOpenQueue(
+            serviceId,
+            connection
+        )
+
+        if (!openQueue) {
+            return { openQueue: null, entry: null }
+        }
+
+        const waiting = await repository.getWaitingEntries(
+            openQueue.id,
+            connection
+        )
+
+        const entry = waiting.find(
+            item => item.userId === String(userId)
+        )
+
+        return { openQueue, entry: entry ?? null }
+    }
+
+
+    // Person 3 (Final): Admin changes a waiting user's priority.
+    // Waiting users are read back in priority order, so this is
+    // what moves someone up or down the line.
+    async function setPriority(serviceId, userId, priority) {
+
+        return repository.withTransaction(async connection => {
+
+            const { openQueue, entry } = await findWaitingUser(
+                serviceId,
+                userId,
+                connection
+            )
+
+            if (!entry) {
+                return {
+                    error: 'This user is not waiting in this queue.',
+                    status: 404
+                }
+            }
+
+            await repository.updatePriority(
+                entry.id,
+                priority,
+                connection
+            )
+
+            const queue = await repository.getWaitingEntries(
+                openQueue.id,
+                connection
+            )
+
+            return {
+                message: "The user's priority was updated.",
+                user: queue.find(
+                    item => item.userId === String(userId)
+                ),
+                queue
+            }
+        })
+    }
+
+
+    // Person 3 (Final): Admin removes a waiting user from the queue
+    async function removeUser(serviceId, userId) {
+
+        return repository.withTransaction(async connection => {
+
+            const { openQueue, entry } = await findWaitingUser(
+                serviceId,
+                userId,
+                connection
+            )
+
+            if (!entry) {
+                return {
+                    error: 'This user is not waiting in this queue.',
+                    status: 404
+                }
+            }
+
+            // The entry is kept with status 'left' so history is not lost
+            await repository.leaveQueue(
+                openQueue.id,
+                userId,
+                connection
+            )
+
+            const queue = await repository.getWaitingEntries(
+                openQueue.id,
+                connection
+            )
+
+            return {
+                message: 'The user was removed from the queue.',
+                user: entry,
+                queue
+            }
+        })
+    }
+
+
     return {
         getQueue,
         getUserStatus,
         getMyActiveQueue,
         joinQueue,
         leaveQueue,
-        serveNext
+        serveNext,
+        setPriority,
+        removeUser
     }
 }

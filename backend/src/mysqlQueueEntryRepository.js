@@ -1,3 +1,6 @@
+import { DEFAULT_PRIORITY, toPriorityLevel } from './priority.js'
+
+
 export function createMySqlQueueEntryRepository(pool) {
 
     // Find the currently open queue for a service
@@ -41,6 +44,7 @@ export function createMySqlQueueEntryRepository(pool) {
             userId: String(entry.userId),
             serviceId: String(entry.serviceId),
             name: entry.name ?? '',
+            priorityLevel: toPriorityLevel(entry.priority),
             joinedAt: entry.joinedAt instanceof Date
                 ? entry.joinedAt.toISOString()
                 : entry.joinedAt,
@@ -85,7 +89,7 @@ export function createMySqlQueueEntryRepository(pool) {
 
 
     // Save a new queue entry
-    async function insertEntry(queueId, userId, priority = 0, connection = pool) {
+    async function insertEntry(queueId, userId, priority = DEFAULT_PRIORITY, connection = pool) {
         const [result] = await connection.execute(
             `INSERT INTO QueueEntry (
                 queue_id,
@@ -111,6 +115,20 @@ export function createMySqlQueueEntryRepository(pool) {
                AND user_id = ?
                AND status = 'waiting'`,
             [queueId, userId]
+        )
+
+        return result.affectedRows > 0
+    }
+
+
+    // Change the priority of someone who is still waiting
+    async function updatePriority(entryId, priority, connection = pool) {
+        const [result] = await connection.execute(
+            `UPDATE QueueEntry
+             SET priority = ?
+             WHERE id = ?
+               AND status = 'waiting'`,
+            [priority, entryId]
         )
 
         return result.affectedRows > 0
@@ -160,6 +178,7 @@ export function createMySqlQueueEntryRepository(pool) {
         getLatestEntry,
         insertEntry,
         leaveQueue,
+        updatePriority,
         markServed,
         withTransaction
     }

@@ -87,6 +87,54 @@ test('rejects a duration that is not a number', async () => {
 })
 
 
+//check that true is not treated as a duration of one minute
+test('rejects a duration that is true, false, empty or a list', async () => {
+    const service = createServiceService()
+
+    for (const duration of [true, false, null, undefined, '', ' ', [5], { minutes: 5 }, '1e2', '5.5', 2.5, NaN]) {
+        const result = await service.createService({
+            name: 'Tutoring',
+            description: 'Help with coursework',
+            duration,
+            priority: 'Low'
+        })
+
+        assert.equal(result.status, 400)
+        assert.ok(result.errors.duration)
+    }
+
+    assert.equal((await service.listServices()).length, 3)
+})
+
+
+//check that whole numbers are still accepted, including as text from a form
+test('accepts a duration given as a whole number or digits', async () => {
+    const service = createServiceService()
+
+    const number = await service.createService({
+        name: 'Tutoring', description: 'Help with coursework', duration: 1, priority: 'Low'
+    })
+    const text = await service.createService({
+        name: 'Testing', description: 'Proctored exams', duration: ' 45 ', priority: 'Low'
+    })
+
+    assert.equal(number.service.duration, 1)
+    assert.equal(text.service.duration, 45)
+})
+
+
+//check that an edit cannot set the duration to true either
+test('rejects updating a duration to true', async () => {
+    const service = createServiceService()
+
+    const result = await service.updateService(1, { duration: true })
+
+    assert.equal(result.status, 400)
+    assert.ok(result.errors.duration)
+    assert.equal((await service.getService(1)).duration, 15)
+})
+
+
 //check that an unknown priority is rejected
 test('rejects an unknown priority', async () => {
     const service = createServiceService()

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { services } from '../data/mockData';
 import { STATUS_STEPS, getStatus } from '../utils/queueStatus';
 import { describeEstimate, getWaitEstimate } from '../api/waitTimes';
 import './QueueTracking.css';
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+// Person 3 (Final): how often the position reloads while this page is open
+const REFRESH_INTERVAL_MS = 5000;
 
 export default function QueueStatus({ activeQueue, token, onStatusChange, onLeave }) {
   const [queueInfo, setQueueInfo] = useState(null);
@@ -72,6 +74,25 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   }, [serviceId, token, refresh, onStatusChange]);
 
 
+  // Person 3 (Final): keep checking so the page updates on its own when an
+  // administrator serves someone, changes a priority, or removes the user
+  useEffect(() => {
+    if (serviceId == null || !token) {
+      return;
+    }
+
+    const timer = setInterval(
+      () => setRefresh((value) => value + 1),
+      REFRESH_INTERVAL_MS
+    );
+
+    return () => {
+      clearInterval(timer);
+    };
+
+  }, [serviceId, token]);
+
+
   //Person 2 smart wait estimate that learns from past serves
   const knownPosition = queueInfo?.position;
 
@@ -113,15 +134,14 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   }
 
 
-  const mockService = services.find((s) => s.id === activeQueue.serviceId);
-
   const currentEstimate = estimate && String(estimate.serviceId) === String(serviceId)
     ? estimate
     : null;
 
+  // The service name and timing come from the backend, never from mock data
   const service = {
-    name: currentEstimate?.serviceName ?? mockService?.name,
-    duration: currentEstimate?.minutesPerPerson ?? mockService?.duration
+    name: activeQueue.serviceName ?? currentEstimate?.serviceName,
+    duration: currentEstimate?.minutesPerPerson
   };
 
   const currentInfo = queueInfo?.serviceId === String(serviceId)
@@ -137,7 +157,9 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
   const peopleAhead = Math.max(position - 1, 0);
   const waitTime = currentEstimate && currentEstimate.peopleAhead === peopleAhead
     ? currentEstimate.estimatedWaitMinutes
-    : Math.round(peopleAhead * (service.duration ?? 0));
+    : service.duration != null
+      ? Math.round(peopleAhead * service.duration)
+      : null;
 
 
   return (
@@ -167,7 +189,7 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
           </p>
         )}
 
-        {loading && <p>Checking queue status...</p>}
+        {loading && !currentInfo && <p>Checking queue status...</p>}
 
         {status === 'served' ? (
           <div>
@@ -196,7 +218,9 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
               <div className="status-stat">
                 <span className="status-stat-label">Estimated wait</span>
                 <span className="status-stat-value">
-                  {peopleAhead === 0 ? "You're next" : `${waitTime} min`}
+                  {peopleAhead === 0
+                    ? "You're next"
+                    : waitTime === null ? '...' : `${waitTime} min`}
                 </span>
               </div>
             </div>
@@ -217,7 +241,6 @@ export default function QueueStatus({ activeQueue, token, onStatusChange, onLeav
               <button
                 type="button"
                 onClick={() => setRefresh((value) => value + 1)}
-                disabled={loading}
               >
                 Refresh Status
               </button>

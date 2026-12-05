@@ -25,6 +25,18 @@ function AdminDashboard({ token }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token])
 
+  //Person 3 (Final): reload every few seconds so queue lengths stay current
+  useEffect(() => {
+    if (!token) return
+
+    const timer = setInterval(loadDashboard, 5000)
+
+    return () => {
+      clearInterval(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token])
+
   //open or close a service, then refresh the counts
   async function changeStatus(id, isOpen) {
     try {

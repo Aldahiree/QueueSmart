@@ -137,3 +137,8 @@
     font-size: 14px;
   }
 }
+.priority-select {
+  padding: 6px;
+  border: 1px solid #bbb;
+  border-radius: 5px;
+}

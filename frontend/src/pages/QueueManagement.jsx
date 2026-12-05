@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react'
+import {
+  PRIORITY_LEVELS,
+  getQueue,
+  removeEntry,
+  setEntryPriority,
+} from '../api/queues'
 import './Admin.css'
 
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001'
+
+//Person 3 (Final): how often the waiting list reloads on its own
+const REFRESH_INTERVAL_MS = 5000
 
 function QueueManagement({ token }) {
   const [services, setServices] = useState([])
@@ -16,6 +25,11 @@ function QueueManagement({ token }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [refresh, setRefresh] = useState(0)
+
+  //Person 3 (Final): the user whose row is being updated, and the user
+  //whose removal is waiting to be confirmed
+  const [busyUserId, setBusyUserId] = useState(null)
+  const [confirmRemoveId, setConfirmRemoveId] = useState(null)
 
   const selectedService = services.find(
     (service) => String(service.id) === String(selectedServiceId)
@@ -184,6 +198,100 @@ function QueueManagement({ token }) {
   }
 
 
+  //Person 3 (Final): reload the waiting list every few seconds so people
+  //who join or leave show up without pressing Refresh
+  useEffect(() => {
+    if (!token || !selectedServiceId) {
+      return
+    }
+
+    let cancelled = false
+
+    const timer = setInterval(async () => {
+      try {
+        const data = await getQueue(token, selectedServiceId)
+
+        if (!cancelled) {
+          setQueue(data.queue || [])
+        }
+
+      } catch {
+        //the Refresh button reports any error
+      }
+    }, REFRESH_INTERVAL_MS)
+
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+
+  }, [token, selectedServiceId])
+
+
+  //Person 3 (Final): move a waiting user up or down by changing their
+  //priority. The backend orders the queue by priority, then arrival time.
+  async function changePriority(user, level) {
+    if (!selectedService || busyUserId) {
+      return
+    }
+
+    setError('')
+    setMessage('')
+    setConfirmRemoveId(null)
+    setBusyUserId(user.userId)
+
+    try {
+      const data = await setEntryPriority(
+        token,
+        selectedService.id,
+        user.userId,
+        level
+      )
+
+      setQueue(data.queue || [])
+      setMessage(
+        `${user.name || 'The user'} now has ${level} priority and is number ${data.user.position} in line.`
+      )
+
+    } catch (error) {
+      setError(error.message)
+
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
+
+  //Person 3 (Final): remove a waiting user from the queue
+  async function removeUser(user) {
+    if (!selectedService || busyUserId) {
+      return
+    }
+
+    setError('')
+    setMessage('')
+    setConfirmRemoveId(null)
+    setBusyUserId(user.userId)
+
+    try {
+      const data = await removeEntry(
+        token,
+        selectedService.id,
+        user.userId
+      )
+
+      setQueue(data.queue || [])
+      setMessage(`${user.name || 'The user'} was removed from the queue.`)
+
+    } catch (error) {
+      setError(error.message)
+
+    } finally {
+      setBusyUserId(null)
+    }
+  }
+
+
   //refresh both the services and waiting list
   function refreshQueue() {
     setMessage('')
@@ -196,7 +304,9 @@ function QueueManagement({ token }) {
       <h1>Queue Management</h1>
 
       <p>
-        Select a service and manage the users currently waiting.
+        Select a service and manage the users currently waiting. Users are
+        served by priority first, then by who joined earliest. Change a
+        user's priority to move them up or down the line.
       </p>
 
       <div className='service-select'>
@@ -278,6 +388,7 @@ function QueueManagement({ token }) {
             <tr>
               <th>Position</th>
               <th>Name / User ID</th>
+              <th>Priority</th>
               <th>Estimated Wait</th>
               <th>Actions</th>
             </tr>
@@ -291,21 +402,47 @@ function QueueManagement({ token }) {
                 <td>{user.name || user.userId}</td>
 
                 <td>
+                  <select
+                    className='priority-select'
+                    aria-label={`Priority for ${user.name || user.userId}`}
+                    value={user.priorityLevel}
+                    disabled={busyUserId !== null || serving}
+                    onChange={(event) => changePriority(user, event.target.value)}
+                  >
+                    {PRIORITY_LEVELS.map((level) => (
+                      <option key={level} value={level}>
+                        {level}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+
+                <td>
                   {index * selectedService.duration} minutes
                 </td>
 
                 <td>
-                  <button disabled title="Backend support not added yet">
-                    Up
-                  </button>
+                  {confirmRemoveId === user.userId ? (
+                    <>
+                      <button
+                        onClick={() => removeUser(user)}
+                        disabled={busyUserId !== null || serving}
+                      >
+                        Confirm Remove
+                      </button>
 
-                  <button disabled title="Backend support not added yet">
-                    Down
-                  </button>
-
-                  <button disabled title="Backend support not added yet">
-                    Remove
-                  </button>
+                      <button onClick={() => setConfirmRemoveId(null)}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => setConfirmRemoveId(user.userId)}
+                      disabled={busyUserId !== null || serving}
+                    >
+                      Remove
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

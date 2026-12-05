@@ -41,6 +41,9 @@ export function withQueueActivity(queueService, { notificationService, historySe
     const name = await serviceName(serviceId)
     for (const entry of queue) {
       if (entry.position > NEAR_FRONT_POSITION) {
+        // Person 3 (Final): a priority change can push someone back down the line,
+        // so forget them here and they are told again when they get close again
+        notified.delete(entry.userId)
         continue
       }
 
@@ -61,7 +64,7 @@ export function withQueueActivity(queueService, { notificationService, historySe
   return {
     ...queueService,
 
-    async joinQueue(serviceId, userId, isOpen, priority = 0, name = '') {
+    async joinQueue(serviceId, userId, isOpen, priority, name = '') {
       const result = await queueService.joinQueue(serviceId, userId, isOpen, priority, name)
 
       if (!result.error) {
@@ -99,6 +102,53 @@ export function withQueueActivity(queueService, { notificationService, historySe
       }
 
       return result
+    },
+
+    // Person 3 (Final): an admin changed someone's priority, which can move
+    // them and the people around them up or down the line.
+    async setPriority(serviceId, userId, priority) {
+      const result = await queueService.setPriority(serviceId, userId, priority)
+
+      if (!result.error && result.user) {
+        const service = await serviceName(serviceId)
+        await notificationService.add(
+          userId,
+          `Your priority in the ${service} queue is now ${result.user.priorityLevel}. You are number ${result.user.position} in line.`,
+        )
+        await notifyNearFront(serviceId)
+      }
+
+      return result
+    },
+
+    // Person 3 (Final): an admin removed someone who was waiting.
+    async removeUser(serviceId, userId) {
+      const service = await serviceName(serviceId)
+      const result = await queueService.removeUser(serviceId, userId)
+
+      if (!result.error) {
+        await historyService.record({ userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        await notificationService.add(userId, `An administrator removed you from the ${service} queue.`)
+        await notifyNearFront(serviceId) // people behind them may now be close
+      }
+
+      return result
+    },
+
+    // Person 3 (Final): the service was closed while people were still waiting.
+    // `waiting` is the list of entries from just before it closed.
+    async queueClosed(serviceId, waiting) {
+      const service = await serviceName(serviceId)
+
+      for (const entry of waiting) {
+        // MySQL already marked them as left when the queue closed; the
+        // in-memory queue still holds them, so take them out here.
+        await queueService.removeUser(serviceId, entry.userId)
+        await historyService.record({ userId: entry.userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        await notificationService.add(entry.userId, `The ${service} queue was closed, so you were removed from it.`)
+      }
+
+      notifiedByService.delete(String(serviceId))
     },
   }
 }
