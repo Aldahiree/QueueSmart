@@ -1,10 +1,33 @@
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { services } from '../data/mockData'
+import { getServices } from '../api/services'
 import { getStatus } from '../utils/queueStatus'
 
-export default function UserDashboard({ activeQueue, notifications }) {
+export default function UserDashboard({ activeQueue, notifications, token }) {
+  const [services, setServices] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    getServices(token)
+      .then((data) => {
+        if (active) setServices(data.services)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || 'Could not load services.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [token])
+
   const activeServices = services.filter((s) => s.isOpen)
-  const queueService = services.find((s) => s.id === activeQueue?.serviceId)
+  const queueService = services.find((s) => String(s.id) === String(activeQueue?.serviceId))
   const unread = notifications.filter((n) => !n.read)
 
   return (
@@ -30,9 +53,14 @@ export default function UserDashboard({ activeQueue, notifications }) {
 
       <div className="card">
         <h2>Active Services</h2>
-        {activeServices.map((s) => (
-          <p key={s.id}>
-            <strong>{s.name}</strong>: {s.queueLength} in line
+        {loading && <p>Loading services...</p>}
+        {error && <p role="alert">{error}</p>}
+        {!loading && !error && activeServices.length === 0 && (
+          <p>No services are currently open.</p>
+        )}
+        {activeServices.map((service) => (
+          <p key={service.id}>
+            <strong>{service.name}</strong>: {service.queueLength} in line
           </p>
         ))}
         <Link to="/join-queue">

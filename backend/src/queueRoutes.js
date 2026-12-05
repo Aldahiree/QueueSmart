@@ -76,7 +76,8 @@ export function createQueueRoutes({ queueService, getService, getPriority = () =
 
         const result = queueService.leaveQueue(
             request.params.serviceId,
-            request.user.id
+            request.user.id,
+            request.user.name
         )
 
         return sendResult(response, result)

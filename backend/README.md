@@ -82,6 +82,14 @@ elsewhere. The backend reads its database and administrator settings from
 | `POST` | `/api/auth/logout` | Revoke the current session |
 | `GET` | `/api/auth/profile` | Retrieve the signed-in user's profile |
 | `PUT` | `/api/auth/profile` | Save the signed-in user's profile name |
+| `GET` | `/api/reports` | Administrator queue participation and service report |
+
+The reports endpoint is administrator-only and accepts optional `fromDate`,
+`toDate`, and `serviceId` query parameters. Dates use `YYYY-MM-DD`. Each
+participation entry includes the customer, service, queue activity, and wait
+time when served; totals include served users and average measured wait time.
+The administrator Reports page can export the currently filtered entries as
+CSV.
 
 Authenticated routes require `Authorization: Bearer <token>`. Registration
 requires a 2–80 character name, valid email, and 8–128 character password.

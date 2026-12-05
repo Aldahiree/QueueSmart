@@ -2,7 +2,7 @@
 //
 // Records each time a user joins, leaves, or is served for a service. The shape
 // returned here matches the frontend History table:
-//   { id, serviceId, serviceName, date: "YYYY-MM-DD", outcome, createdAt }
+//   { id, serviceId, serviceName, customerName, date, outcome, createdAt }
 
 // Outcomes are kept as display-ready strings so the frontend can show them directly.
 export const HISTORY_OUTCOMES = ['Joined', 'Left queue', 'Served']
@@ -13,7 +13,7 @@ export function createHistoryService() {
   let nextId = 1
 
   // add a history entry for a user
-  function record({ userId, serviceId = null, serviceName, outcome }) {
+  function record({ userId, serviceId = null, serviceName, customerName, outcome, waitMinutes = null }) {
     if (!allowedOutcomes.has(outcome)) {
       throw new Error(`Unknown history outcome: ${outcome}`)
     }
@@ -24,8 +24,10 @@ export function createHistoryService() {
       id: nextId++,
       serviceId: serviceId === null ? null : String(serviceId),
       serviceName: serviceName || 'Unknown service',
-      date: now.toLocaleDateString('en-CA'), // YYYY-MM-DD, same format the UI uses
+      customerName: customerName || 'Customer',
+      date: now.toISOString().slice(0, 10),
       outcome,
+      waitMinutes: Number.isFinite(waitMinutes) ? Math.max(0, waitMinutes) : null,
       createdAt: now.toISOString(),
     }
 
@@ -41,5 +43,11 @@ export function createHistoryService() {
     return [...(entriesByUser.get(String(userId)) ?? [])]
   }
 
-  return { record, list }
+  function listAll() {
+    return [...entriesByUser.values()]
+      .flat()
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  return { record, list, listAll }
 }

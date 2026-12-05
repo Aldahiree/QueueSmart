@@ -45,10 +45,11 @@ test('joining a queue records history and notifies the user', () => {
 test('leaving a queue records history and notifies the user', () => {
   const { queueService, historyService, notificationService } = setup()
 
-  queueService.joinQueue('1', 'user1', true)
+  queueService.joinQueue('1', 'user1', true, 0, 'Alex Example')
   queueService.leaveQueue('1', 'user1')
 
   assert.equal(historyService.list('user1')[0].outcome, 'Left queue')
+  assert.equal(historyService.list('user1')[0].customerName, 'Alex Example')
   assert.ok(notificationService.list('user1').some((n) => n.message.includes('left the Advising queue')))
 })
 

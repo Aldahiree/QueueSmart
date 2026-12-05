@@ -11,6 +11,9 @@ import { withQueueActivity } from './queueActivity.js'
 import { createNotificationRoutes } from './notificationRoutes.js'
 import { createHistoryRoutes } from './historyRoutes.js'
 import { createDashboardRoutes } from './dashboardRoutes.js'
+import { createReportRoutes } from './reportRoutes.js'
+
+const PRIORITY_VALUES = { Low: 0, Medium: 1, High: 2 }
 
 function authenticationRequired(authService) {
   return async (request, response, next) => {
@@ -112,7 +115,8 @@ export function createApp({ authService, frontendOrigin } = {}) {
   //connect the queue routes and use the real services
   app.use('/api/queues', requireAuthentication, createQueueRoutes({
     queueService,
-    getService: (id) => serviceService.getService(id)
+    getService: (id) => serviceService.getService(id),
+    getPriority: (_user, service) => PRIORITY_VALUES[service.priority] ?? 0,
   }))
 
   //Person 4 - notifications, history and the admin dashboard
@@ -125,6 +129,10 @@ export function createApp({ authService, frontendOrigin } = {}) {
   app.use('/api/dashboard', requireAuthentication, createDashboardRoutes({
     serviceService,
     queueService
+  }))
+  app.use('/api/reports', requireAuthentication, createReportRoutes({
+    historyService,
+    serviceService,
   }))
 
 

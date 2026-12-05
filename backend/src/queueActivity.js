@@ -65,7 +65,13 @@ export function withQueueActivity(queueService, { notificationService, historySe
 
       if (!result.error) {
         const service = serviceName(serviceId)
-        historyService.record({ userId, serviceId, serviceName: service, outcome: 'Joined' })
+        historyService.record({
+          userId,
+          serviceId,
+          serviceName: service,
+          customerName: name,
+          outcome: 'Joined',
+        })
         notificationService.add(userId, `You joined the ${service} queue.`)
         notifyNearFront(serviceId)
       }
@@ -73,12 +79,20 @@ export function withQueueActivity(queueService, { notificationService, historySe
       return result
     },
 
-    leaveQueue(serviceId, userId) {
+    leaveQueue(serviceId, userId, customerName) {
       const service = serviceName(serviceId) // capture before the entry is gone
+      const queueEntry = queueService.getQueue(serviceId)
+        .find((entry) => String(entry.userId) === String(userId))
       const result = queueService.leaveQueue(serviceId, userId)
 
       if (!result.error) {
-        historyService.record({ userId, serviceId, serviceName: service, outcome: 'Left queue' })
+        historyService.record({
+          userId,
+          serviceId,
+          serviceName: service,
+          customerName: customerName || queueEntry?.name,
+          outcome: 'Left queue',
+        })
         notificationService.add(userId, `You left the ${service} queue.`)
         notifyNearFront(serviceId) // people behind them may now be close
       }
@@ -92,7 +106,18 @@ export function withQueueActivity(queueService, { notificationService, historySe
 
       if (!result.error && result.user) {
         const servedUserId = result.user.userId
-        historyService.record({ userId: servedUserId, serviceId, serviceName: service, outcome: 'Served' })
+        const joinedAt = Date.parse(result.user.joinedAt)
+        const waitMinutes = Number.isFinite(joinedAt)
+          ? (Date.now() - joinedAt) / 60000
+          : null
+        historyService.record({
+          userId: servedUserId,
+          serviceId,
+          serviceName: service,
+          customerName: result.user.name,
+          outcome: 'Served',
+          waitMinutes,
+        })
         notificationService.add(servedUserId, `It's your turn at ${service} - you're being served now.`)
         notifyNearFront(serviceId) // the next person is now at the front
       }

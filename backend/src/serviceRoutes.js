@@ -35,7 +35,11 @@ export function createServiceRoutes({ serviceService, queueService }) {
 
     //anyone logged in can see the list of services
     router.get('/', (request, response) => {
-        return response.json({ services: serviceService.listServices() })
+        const services = serviceService.listServices().map((service) => ({
+            ...service,
+            queueLength: queueService.getQueue(service.id).length,
+        }))
+        return response.json({ services })
     })
 
 

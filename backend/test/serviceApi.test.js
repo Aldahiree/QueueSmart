@@ -11,6 +11,7 @@ let server
 let baseUrl
 let adminToken
 let userToken
+let secondUserToken
 
 
 //start the server and log in as an admin and a user
@@ -35,6 +36,12 @@ before(async () => {
         body: { name: 'Test User', email: 'user@example.com', password: 'User1234!' }
     })
     userToken = (await user.json()).token
+
+    const secondUser = await request('/api/auth/register', {
+        method: 'POST',
+        body: { name: 'Second User', email: 'second-user@example.com', password: 'User1234!' }
+    })
+    secondUserToken = (await secondUser.json()).token
 })
 
 
@@ -66,6 +73,19 @@ test('GET /api/services lists services', async () => {
 
     assert.equal(response.status, 200)
     assert.equal(data.services.length, 3)
+    assert.ok(data.services.every((service) => Number.isInteger(service.queueLength)))
+})
+
+
+test('service list exposes live queue lengths to users', async () => {
+    await request('/api/queues/1/join', { method: 'POST', token: userToken })
+
+    const response = await request('/api/services', { token: userToken })
+    const data = await response.json()
+    const service = data.services.find((item) => item.id === 1)
+
+    assert.equal(service.queueLength, 1)
+    await request('/api/queues/1/leave', { method: 'POST', token: userToken })
 })
 
 
@@ -111,6 +131,11 @@ test('admin can create a service', async () => {
 
     assert.equal(response.status, 201)
     assert.equal(data.service.name, 'Tutoring')
+
+    const listed = await request('/api/services', { token: userToken })
+    const newService = (await listed.json()).services.find((service) => service.id === data.service.id)
+    assert.ok(newService)
+    assert.equal(newService.queueLength, 0)
 })
 
 
@@ -128,6 +153,23 @@ test('creating an invalid service returns 400 with errors', async () => {
     assert.ok(data.errors.duration)
 })
 
+test('service duration must not be a boolean', async () => {
+    const response = await request('/api/services', {
+        method: 'POST',
+        token: adminToken,
+        body: {
+            name: 'Boolean Duration',
+            description: 'Invalid duration input',
+            duration: true,
+            priority: 'Low'
+        }
+    })
+    const data = await response.json()
+
+    assert.equal(response.status, 400)
+    assert.ok(data.errors.duration)
+})
+
 
 //check that an admin can update a service
 test('admin can update a service', async () => {
@@ -140,6 +182,41 @@ test('admin can update a service', async () => {
 
     assert.equal(response.status, 200)
     assert.equal(data.service.duration, 25)
+})
+
+test('service priority determines queue order through the API', async () => {
+    const created = await request('/api/services', {
+        method: 'POST',
+        token: adminToken,
+        body: {
+            name: 'Priority Test',
+            description: 'Queue ordering test',
+            duration: 10,
+            priority: 'Low'
+        }
+    })
+    const service = (await created.json()).service
+
+    await request(`/api/queues/${service.id}/join`, { method: 'POST', token: userToken })
+    await request(`/api/services/${service.id}`, {
+        method: 'PUT',
+        token: adminToken,
+        body: { priority: 'High' }
+    })
+    await request(`/api/queues/${service.id}/join`, { method: 'POST', token: secondUserToken })
+
+    const queueResponse = await request(`/api/queues/${service.id}`, { token: adminToken })
+    const queue = (await queueResponse.json()).queue
+    assert.equal(queueResponse.status, 200)
+    assert.deepEqual(queue.map((entry) => entry.priority), [2, 0])
+    assert.equal(queue[0].name, 'Second User')
+
+    const served = await request(`/api/queues/${service.id}/next`, {
+        method: 'POST',
+        token: adminToken
+    })
+    assert.equal((await served.json()).user.name, 'Second User')
+    await request(`/api/queues/${service.id}/leave`, { method: 'POST', token: userToken })
 })
 
 

@@ -23,7 +23,10 @@ export function validateService(input, { partial = false } = {}) {
     }
 
     if (!partial || input.duration !== undefined) {
-        const duration = Number(input.duration)
+        const durationInput = input.duration
+        const duration = typeof durationInput === 'number' || typeof durationInput === 'string'
+            ? Number(durationInput)
+            : Number.NaN
         if (!Number.isInteger(duration) || duration < 1 || duration > 480) {
             errors.duration = 'Expected duration must be a whole number of minutes from 1 to 480.'
         }

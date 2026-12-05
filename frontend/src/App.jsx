@@ -25,6 +25,7 @@ import NotificationsPage from './pages/NotificationsPage'
 import AdminDashboard from './pages/AdminDashboard'
 import ServiceManagement from './pages/ServiceManagement'
 import QueueManagement from './pages/QueueManagement'
+import AdminReports from './pages/AdminReports'
 import Profile from './pages/Profile'
 
 function AdminOnly({ currentUser, children }) {
@@ -307,6 +308,7 @@ function App() {
                   <UserDashboard
                     activeQueue={activeQueue}
                     notifications={notifications}
+                    token={session?.token}
                   />
                 </UserOnly>
               }
@@ -395,6 +397,15 @@ function App() {
               element={
                 <AdminOnly currentUser={currentUser}>
                   <QueueManagement token={session?.token} />
+                </AdminOnly>
+              }
+            />
+
+            <Route
+              path="/admin/reports"
+              element={
+                <AdminOnly currentUser={currentUser}>
+                  <AdminReports token={session?.token} />
                 </AdminOnly>
               }
             />
