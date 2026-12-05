@@ -246,6 +246,13 @@ running container).
 | `DELETE` | `/api/notifications` | Clear the signed-in user's notifications |
 | `GET` | `/api/history` | List the signed-in user's queue history |
 | `GET` | `/api/dashboard` | Admin: services with status and live queue length |
+| `GET` | `/api/reports` | Admin: customer participation and queue performance report |
+
+The administrator Reports page is available at `/admin/reports`. It supports
+`fromDate`, `toDate`, and `serviceId` query filters, and exports the filtered
+report as CSV. Report activity is read from durable `QueueEntry` rows and
+joined with current customer profiles and service details. Served entries
+include their measured wait time; totals include served users and average wait.
 
 ### Integration tests and coverage
 

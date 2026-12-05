@@ -5,6 +5,7 @@
 // A repository is injected so the unit tests use the in-memory version while the
 // running API uses MySQL. The shape returned here matches the frontend History
 // table: { id, serviceId, serviceName, date: "YYYY-MM-DD", outcome, createdAt }
+// report rows also include the customer's current name and wait time when served.
 
 import { createInMemoryNotificationRepository } from './notificationRepository.js'
 
@@ -15,13 +16,18 @@ const STATUS_BY_OUTCOME = { 'Joined': 'joined', 'Left queue': 'left', 'Served': 
 const OUTCOME_BY_STATUS = { joined: 'Joined', left: 'Left queue', served: 'Served' }
 
 function toHistoryEntry(row) {
+  const createdAt = row.createdAt instanceof Date
+    ? row.createdAt.toISOString()
+    : row.createdAt
   return {
     id: row.id,
     serviceId: row.serviceId === null ? null : String(row.serviceId),
     serviceName: row.serviceName || 'Unknown service',
-    date: new Date(row.createdAt).toLocaleDateString('en-CA'), // YYYY-MM-DD, same format the UI uses
+    customerName: row.customerName || 'Customer',
+    date: createdAt.slice(0, 10),
     outcome: OUTCOME_BY_STATUS[row.status] ?? row.status,
-    createdAt: row.createdAt,
+    waitMinutes: Number.isFinite(row.waitMinutes) ? row.waitMinutes : null,
+    createdAt,
   }
 }
 
@@ -29,7 +35,14 @@ export function createHistoryService({ notificationRepository = createInMemoryNo
   const repository = notificationRepository
 
   // add a history entry for a user
-  async function record({ userId, serviceId = null, serviceName, outcome }) {
+  async function record({
+    userId,
+    serviceId = null,
+    serviceName,
+    customerName,
+    outcome,
+    waitMinutes = null,
+  }) {
     const status = STATUS_BY_OUTCOME[outcome]
     if (!status) {
       throw new Error(`Unknown history outcome: ${outcome}`)
@@ -42,6 +55,8 @@ export function createHistoryService({ notificationRepository = createInMemoryNo
       status,
       serviceId,
       serviceName: name,
+      customerName,
+      waitMinutes,
       message: `${outcome}: ${name}`,
     })
     return toHistoryEntry(row)
@@ -53,5 +68,10 @@ export function createHistoryService({ notificationRepository = createInMemoryNo
     return rows.map(toHistoryEntry)
   }
 
-  return { record, list }
+  async function listAll() {
+    const rows = await repository.listAllByKind('history')
+    return rows.map(toHistoryEntry)
+  }
+
+  return { record, list, listAll }
 }

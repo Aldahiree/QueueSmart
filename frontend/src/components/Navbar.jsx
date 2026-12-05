@@ -48,6 +48,7 @@ export default function Navbar({ currentUser, onLogout, unreadCount = 0 }) {
               <NavLink to="/admin">Admin Dashboard</NavLink>
               <NavLink to="/admin/services">Services</NavLink>
               <NavLink to="/admin/queue">Queue Management</NavLink>
+              <NavLink to="/admin/reports">Reports</NavLink>
             </>
           )}
         </nav>
